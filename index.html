@@ -29,6 +29,13 @@
   .stat .label{color:var(--muted); font-size:13px;}
   .stat .value{font-size:21px; font-weight:700; margin-top:4px;}
   .stat .value small{font-size:12px; color:var(--muted); font-weight:400;}
+  .tabs{display:flex; gap:8px; margin-top:10px;}
+  .tab{flex:1; background:var(--surface); border:1px solid var(--border);
+    color:var(--muted); border-radius:12px; padding:10px 6px; font-size:14px;
+    cursor:pointer; font-family:inherit;}
+  .tab.active{background:rgba(47,191,143,.14); border-color:var(--accent);
+    color:var(--accent); font-weight:700;}
+  .stat.clickable{cursor:pointer;}
   .search{margin-top:14px;}
   .search input{width:100%; background:var(--surface); border:1px solid var(--border);
     border-radius:12px; color:var(--text); padding:12px 14px; font-size:15px; outline:none;}
@@ -74,19 +81,25 @@
   </div>
 
   <div class="total-card">
-    <div class="label">إجمالي رصيد المخزون</div>
+    <div class="label" id="totalLabel">إجمالي رصيد المخزون</div>
     <div class="value"><span id="totalKg">—</span> <small>كجم</small></div>
   </div>
 
   <div class="row2">
-    <div class="stat">
+    <div class="stat clickable" onclick="setScope('raw')">
       <div class="label">مخزن المواد الخام</div>
       <div class="value"><span id="rawKg">—</span> <small>كجم</small></div>
     </div>
-    <div class="stat">
+    <div class="stat clickable" onclick="setScope('fin')">
       <div class="label">مخزن المنتج التام</div>
       <div class="value"><span id="finKg">—</span> <small>كجم</small></div>
     </div>
+  </div>
+
+  <div class="tabs">
+    <button type="button" class="tab active" id="tabAll" onclick="setScope('all')">الكل</button>
+    <button type="button" class="tab" id="tabRaw" onclick="setScope('raw')">الخامات</button>
+    <button type="button" class="tab" id="tabFin" onclick="setScope('fin')">المنتج التام</button>
   </div>
 
   <div class="row2">
@@ -125,6 +138,7 @@
   var SUPABASE_URL = "https://hjhmfceimerkzpjvfxhy.supabase.co";
   var ANON_KEY = "sb_publishable_LDkLwdCJkKJ5g9cWatk2hg_e57oKtsb";
   var items = [];
+  var scope = "all"; // all | raw | fin — تبويب المخزن المختار
 
   function fmt(n){
     return Number(n || 0).toLocaleString("en-US",
@@ -153,9 +167,46 @@
     return String(a) < String(b) ? -1 : (String(a) > String(b) ? 1 : 0);
   }
 
+  // ملخص أعلى الصفحة حسب التبويب المختار: بطاقة الإجمالي
+  // وعدد الأصناف يتبعان النطاق، وبطاقتا المخزنين ثابتتان.
+  function renderSummary(){
+    var raw = 0, fin = 0, count = 0;
+    items.forEach(function(it){
+      var r = Number(it.raw_kg || 0), f = Number(it.finished_kg || 0);
+      raw += r; fin += f;
+      if (scope === "all" || (scope === "raw" && r !== 0) ||
+          (scope === "fin" && f !== 0)) count++;
+    });
+    document.getElementById("rawKg").textContent = fmt(raw);
+    document.getElementById("finKg").textContent = fmt(fin);
+    var label = "إجمالي رصيد المخزون", total = raw + fin;
+    if (scope === "raw"){ label = "رصيد مخزن المواد الخام"; total = raw; }
+    if (scope === "fin"){ label = "رصيد مخزن المنتج التام"; total = fin; }
+    document.getElementById("totalLabel").textContent = label;
+    document.getElementById("totalKg").textContent = fmt(total);
+    document.getElementById("itemCount").textContent = count;
+  }
+
+  window.setScope = function(s){
+    scope = s;
+    ["all", "raw", "fin"].forEach(function(k){
+      var el = document.getElementById(
+        "tab" + k.charAt(0).toUpperCase() + k.slice(1));
+      if (el) el.classList.toggle("active", k === s);
+    });
+    renderSummary();
+    render();
+    renderMovements();
+  };
+
   function render(){
     var q = document.getElementById("q").value.trim().toLowerCase();
-    var shown = items.filter(function(it){
+    var scoped = items.filter(function(it){
+      if (scope === "raw") return Number(it.raw_kg || 0) !== 0;
+      if (scope === "fin") return Number(it.finished_kg || 0) !== 0;
+      return true;
+    });
+    var shown = scoped.filter(function(it){
       if (!q) return true;
       return (it.name || "").toLowerCase().indexOf(q) >= 0 ||
              (it.item_code || "").toLowerCase().indexOf(q) >= 0;
@@ -164,22 +215,29 @@
       shown.length ? ("عرض " + shown.length + " صنف") : "";
     var list = document.getElementById("list");
     if (!shown.length){
-      list.innerHTML = '<div class="empty">لا توجد أصناف مطابقة.</div>';
+      list.innerHTML = '<div class="empty">' +
+        (scoped.length || scope === "all"
+          ? "لا توجد أصناف مطابقة."
+          : "لا توجد أصناف في هذا المخزن حالياً.") + '</div>';
       return;
     }
     list.innerHTML = shown.map(function(it){
       var total = Number(it.raw_kg || 0) + Number(it.finished_kg || 0);
+      var chip = scope === "raw" ? it.raw_kg
+        : scope === "fin" ? it.finished_kg : total;
+      var parts = "";
+      if (scope !== "fin")
+        parts += '<span>خامات: <b>' + fmt(it.raw_kg) + '</b> كجم</span>';
+      if (scope !== "raw")
+        parts += '<span>منتج تام: <b>' + fmt(it.finished_kg) + '</b> كجم</span>';
       return '<div class="item" data-code="' + escapeHtml(it.item_code || "") +
         '" onclick="pickItem(this.dataset.code)">' +
         '<div class="head"><div>' +
           '<div class="name">' + escapeHtml(it.name || "صنف") + '</div>' +
           '<div class="code">' + escapeHtml(it.item_code || "") + '</div>' +
         '</div>' +
-        '<span class="chip">' + fmt(total) + ' كجم</span></div>' +
-        '<div class="parts">' +
-          '<span>خامات: <b>' + fmt(it.raw_kg) + '</b> كجم</span>' +
-          '<span>منتج تام: <b>' + fmt(it.finished_kg) + '</b> كجم</span>' +
-        '</div></div>';
+        '<span class="chip">' + fmt(chip) + ' كجم</span></div>' +
+        '<div class="parts">' + parts + '</div></div>';
     }).join("");
   }
 
@@ -200,15 +258,7 @@
       items = rows.slice().sort(function(a, b){
         return compareCodes(a.item_code, b.item_code);
       });
-      var raw = 0, fin = 0;
-      items.forEach(function(it){
-        raw += Number(it.raw_kg || 0);
-        fin += Number(it.finished_kg || 0);
-      });
-      document.getElementById("totalKg").textContent = fmt(raw + fin);
-      document.getElementById("rawKg").textContent = fmt(raw);
-      document.getElementById("finKg").textContent = fmt(fin);
-      document.getElementById("itemCount").textContent = items.length;
+      renderSummary();
       var now = new Date();
       document.getElementById("updatedAt").textContent =
         now.toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
@@ -248,7 +298,12 @@
 
   function renderMovements(){
     var rows = movements.filter(function(m){
-      return !mvFilter || m.item_code === mvFilter;
+      if (mvFilter && m.item_code !== mvFilter) return false;
+      if (scope === "raw")
+        return m.from_warehouse_id === RAW_ID || m.to_warehouse_id === RAW_ID;
+      if (scope === "fin")
+        return m.from_warehouse_id === FIN_ID || m.to_warehouse_id === FIN_ID;
+      return true;
     });
     var bar = document.getElementById("mvFilterBar");
     bar.style.display = mvFilter ? "flex" : "none";
@@ -260,7 +315,10 @@
     }
     var box = document.getElementById("movements");
     if (!rows.length){
-      box.innerHTML = '<div class="empty">لا توجد حركات بعد.</div>';
+      box.innerHTML = '<div class="empty">' +
+        (scope === "all"
+          ? "لا توجد حركات بعد."
+          : "لا توجد حركات في هذا المخزن ضمن أحدث الحركات.") + '</div>';
       return;
     }
     box.innerHTML = rows.map(function(m){
