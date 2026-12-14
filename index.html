@@ -371,14 +371,14 @@
     });
   }
 
-  // ===== عدّاد الزيارات (v17): صف واحد لكل فتح للصفحة =====
+  // ===== عدّاد الزيارات (v17+v18): صف واحد لكل فتح، مع نوع الجهاز والمتصفح =====
   try {
     var qs = new URLSearchParams(location.search);
     fetch(SUPABASE_URL + "/rest/v1/page_visits", {
       method: "POST",
       headers: {"apikey": ANON_KEY, "Authorization": "Bearer " + ANON_KEY,
         "Content-Type": "application/json", "Prefer": "return=minimal"},
-      body: JSON.stringify({ref: qs.get("utm_campaign") || qs.get("ref") || null})
+      body: JSON.stringify({ref: qs.get("utm_campaign") || qs.get("ref") || null, user_agent: navigator.userAgent})
     }).catch(function(){});
   } catch (e) {}
 
